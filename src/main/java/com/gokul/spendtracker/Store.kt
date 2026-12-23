@@ -24,6 +24,7 @@ object Store {
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i); ids.add(o.getLong("id"))
             if (ref.isNotEmpty() && o.optString("ref") == ref) return null
+            if (o.getLong("ts") == ts && o.getDouble("amount") == amount) return null
             if (dedupe && o.getDouble("amount") == amount && Math.abs(ts - o.getLong("ts")) < 300000) {
                 if (o.getString("merchant").isEmpty() && merchant.isNotEmpty()) o.put("merchant", merchant)
                 if (ref.isNotEmpty() && o.optString("ref").isEmpty()) o.put("ref", ref)
@@ -61,16 +62,27 @@ object Store {
         p(c).edit().putString("pn", pn.toString()).apply(); return false
     }
 
-    /** One-time import of debit SMS already in the inbox (last 90 days). */
-    fun backfill(c: Context) {
-        if (p(c).getBoolean("bf", false)) return
+    /** Reads debit SMS from the inbox (last 90 days). Returns a JSON summary shown in the app. */
+    fun scan(c: Context): String {
+        var scanned = 0; var like = 0; var parsed = 0; var sample = ""
         val since = System.currentTimeMillis() - 90L * 24 * 3600 * 1000
-        c.contentResolver.query(Uri.parse("content://sms/inbox"), arrayOf("body", "date"), "date>=?", arrayOf(since.toString()), "date ASC")?.use { cur ->
-            while (cur.moveToNext()) {
-                val r = TxParser.parse(cur.getString(0) ?: "") ?: continue
-                add(c, r.amount, r.merchant, r.note, "Bank SMS", cur.getLong(1), false, r.ref)
+        val look = Regex("debit|paid|sent|spent", RegexOption.IGNORE_CASE)
+        try {
+            c.contentResolver.query(Uri.parse("content://sms/inbox"), arrayOf("body", "date"), "date>=?", arrayOf(since.toString()), "date ASC")?.use { cur ->
+                while (cur.moveToNext()) {
+                    scanned++
+                    val b = cur.getString(0) ?: ""
+                    if (!look.containsMatchIn(b)) continue
+                    like++
+                    val r = TxParser.parse(b)
+                    if (r != null) { parsed++; add(c, r.amount, r.merchant, r.note, "Bank SMS", cur.getLong(1), false, r.ref) }
+                    else if (sample.isEmpty()) sample = b.take(140)
+                }
             }
-        }
+        } catch (e: SecurityException) { return JSONObject().put("error", "SMS permission is not granted. Tap Open app permissions.").toString() }
         p(c).edit().putBoolean("bf", true).apply()
+        return JSONObject().put("scanned", scanned).put("like", like).put("parsed", parsed).put("sample", sample).toString()
     }
+
+    fun backfill(c: Context) { if (!p(c).getBoolean("bf", false)) scan(c) }
 }

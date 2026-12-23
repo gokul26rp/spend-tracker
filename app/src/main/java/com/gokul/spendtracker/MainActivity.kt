@@ -4,14 +4,29 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
+import org.json.JSONArray
+import org.json.JSONObject
 import android.provider.Settings
 import android.webkit.*
 import androidx.webkit.WebViewAssetLoader
 
 class MainActivity : Activity() {
     private lateinit var wv: WebView
-    inner class Bridge { @JavascriptInterface fun getAll(): String = Store.all(this@MainActivity) }
+    inner class Bridge {
+        @JavascriptInterface fun getAll(): String = Store.all(this@MainActivity)
+        @JavascriptInterface fun scan(): String = Store.scan(this@MainActivity)
+        @JavascriptInterface fun status(): String = JSONObject()
+            .put("sms", checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED)
+            .put("recv", checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED)
+            .put("listener", enabled("enabled_notification_listeners"))
+            .put("access", enabled("enabled_accessibility_services"))
+            .put("count", JSONArray(Store.all(this@MainActivity)).length()).toString()
+        @JavascriptInterface fun openSettings(w: String) = runOnUiThread {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+    }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -28,11 +43,23 @@ class MainActivity : Activity() {
         requestPermissions(p.toTypedArray(), 1)
     }
 
-    override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) {
-        if (checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) Thread { Store.backfill(this) }.start()
-        val on = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")?.contains(packageName) == true
-        if (!on) startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) // enable "Spend Tracker" here
+    private var askedL = false
+    private var askedA = false
+    private fun enabled(key: String) = Settings.Secure.getString(contentResolver, key)?.contains(packageName) == true
+
+    // 1) Notification access (payment alerts)  2) Accessibility (reads the Note on the payment details screen)
+    private fun nextSetup() {
+        if (!enabled("enabled_notification_listeners")) {
+            if (!askedL) { askedL = true; startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+            return
+        }
+        if (!enabled("enabled_accessibility_services") && !askedA) { askedA = true; startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
     }
 
-    override fun onResume() { super.onResume(); wv.evaluateJavascript("window.syncNative&&syncNative()", null) }
+    override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) {
+        if (checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) Thread { Store.backfill(this) }.start()
+        nextSetup()
+    }
+
+    override fun onResume() { super.onResume(); wv.evaluateJavascript("window.syncNative&&syncNative()", null); nextSetup() }
 }

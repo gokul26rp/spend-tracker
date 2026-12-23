@@ -4,14 +4,29 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
+import org.json.JSONArray
+import org.json.JSONObject
 import android.provider.Settings
 import android.webkit.*
 import androidx.webkit.WebViewAssetLoader
 
 class MainActivity : Activity() {
     private lateinit var wv: WebView
-    inner class Bridge { @JavascriptInterface fun getAll(): String = Store.all(this@MainActivity) }
+    inner class Bridge {
+        @JavascriptInterface fun getAll(): String = Store.all(this@MainActivity)
+        @JavascriptInterface fun scan(): String = Store.scan(this@MainActivity)
+        @JavascriptInterface fun status(): String = JSONObject()
+            .put("sms", checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED)
+            .put("recv", checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED)
+            .put("listener", enabled("enabled_notification_listeners"))
+            .put("access", enabled("enabled_accessibility_services"))
+            .put("count", JSONArray(Store.all(this@MainActivity)).length()).toString()
+        @JavascriptInterface fun openSettings(w: String) = runOnUiThread {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+    }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)

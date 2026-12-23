@@ -11,7 +11,7 @@ class PayListener : NotificationListenerService() {
         val e = s.notification.extras
         val text = listOfNotNull(e.getCharSequence("android.title"), e.getCharSequence("android.text"), e.getCharSequence("android.bigText")).joinToString(". ")
         val r = TxParser.parse(text) ?: return
-        val id = Store.add(this, r.amount, r.merchant, r.note, acct) ?: return
+        val id = Store.add(this, r.amount, r.merchant, r.note, acct, ref = r.ref) ?: return
         Notifier.ask(this, id, r.amount, r.merchant)
     }
 }

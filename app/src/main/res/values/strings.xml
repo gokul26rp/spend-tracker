@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Spend Tracker</string>
+    <string name="a11y_desc">Reads the payment details screen of your payment app (only the Note, amount and transaction id) so your comment is filed automatically.</string>
+</resources>
